@@ -119,6 +119,11 @@ export async function chatTurn(db: Db, user: User, body: { message: string; conv
 
   const usage: Usage = { prompt_tokens: 0, completion_tokens: 0 };
   let toolCalls = 0;
+  const turnMessages: ChatMessage[] = [{ role: "user", content: userText }];
+  const save = async () => {
+    const messages = [...(conv.messages as ChatMessage[]), ...turnMessages].slice(-HISTORY_LIMIT * 2);
+    await db.query("UPDATE conversations SET messages=$2, state=$3, updated_at=now() WHERE id=$1", [conv.id, JSON.stringify(messages), JSON.stringify(state)]);
+  };
   try {
     const { tools } = await client.listTools();
     const toolDefs: ToolDef[] = tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
@@ -133,7 +138,6 @@ export async function chatTurn(db: Db, user: User, body: { message: string; conv
 
     const history: ChatMessage[] = (conv.messages as ChatMessage[]).slice(-HISTORY_LIMIT);
     while (history.length && history[0].role === "tool") history.shift();
-    const turnMessages: ChatMessage[] = [{ role: "user", content: userText }];
 
     for (let round = 0; round < MAX_ROUNDS; round++) {
       const out = await streamCompletion([{ role: "system", content: sys }, ...history, ...turnMessages], toolDefs, (d) => emit({ type: "text", delta: d }), signal);
@@ -193,9 +197,14 @@ export async function chatTurn(db: Db, user: User, body: { message: string; conv
       }
     }
 
-    const messages = [...(conv.messages as ChatMessage[]), ...turnMessages].slice(-HISTORY_LIMIT * 2);
-    await db.query("UPDATE conversations SET messages=$2, state=$3, updated_at=now() WHERE id=$1", [conv.id, JSON.stringify(messages), JSON.stringify(state)]);
+    await save();
   } catch (e) {
+    // Keep what happened this turn (the user's words, tool calls that already ran, the preview state),
+    // so the next message still has context. Before this fix a failed LLM call dropped the whole turn.
+    dropUnansweredToolCalls(turnMessages);
+    const msg = "(I hit a temporary problem and stopped. Say 'continue' or repeat your request.)";
+    turnMessages.push({ role: "assistant", content: msg });
+    await save().catch(() => {});
     if (signal?.aborted) return;
     emit({ type: "error", message: e instanceof Error ? e.message : String(e) });
   } finally {
@@ -203,6 +212,18 @@ export async function chatTurn(db: Db, user: User, body: { message: string; conv
     await server.close().catch(() => {});
   }
   emit({ type: "done", usage, cost_usd: costUsd(usage), tool_calls: toolCalls, latency_ms: Date.now() - started });
+}
+
+/** Removes a trailing assistant tool-call message whose tool results never arrived (providers reject that history). */
+export function dropUnansweredToolCalls(msgs: ChatMessage[]) {
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i];
+    if (m.role !== "assistant" || !m.tool_calls?.length) continue;
+    const answered = new Set(msgs.slice(i + 1).filter((x): x is Extract<ChatMessage, { role: "tool" }> => x.role === "tool").map((x) => x.tool_call_id));
+    if (m.tool_calls.every((c) => answered.has(c.id))) return;
+    msgs.splice(i);
+    return;
+  }
 }
 
 function safeParse(s: string | undefined) {

@@ -30,7 +30,9 @@ export async function streamCompletion(
     stream_options: { include_usage: true },
   });
   let res: Response | null = null;
-  for (let attempt = 0; attempt < 4; attempt++) {
+  let errText = "";
+  const MAX_ATTEMPTS = 6;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     res = await fetch(`${config.llm.baseUrl}/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.llm.apiKey}` },
@@ -38,11 +40,15 @@ export async function streamCompletion(
       signal,
     });
     if (res.ok) break;
+    errText = await res.text().catch(() => "");
     if (res.status !== 429 && res.status < 500) break;
-    const retryAfter = Number(res.headers.get("retry-after")) || 2 ** attempt * 2;
-    await new Promise((r) => setTimeout(r, Math.min(retryAfter, 20) * 1000));
+    if (attempt === MAX_ATTEMPTS - 1) break;
+    // Honour the provider's hint: Retry-After header, or Gemini's "retryDelay": "33s" in the body.
+    const hinted = Number(res.headers.get("retry-after")) || Number(errText.match(/"retryDelay":\s*"(\d+(?:\.\d+)?)s"/)?.[1]);
+    const waitS = Math.min(hinted || 2 ** attempt * 2, 60);
+    await new Promise((r) => setTimeout(r, waitS * 1000));
   }
-  if (!res || !res.ok || !res.body) throw new Error(`LLM error ${res?.status}: ${(await res?.text())?.slice(0, 300)}`);
+  if (!res || !res.ok || !res.body) throw new Error(`LLM error ${res?.status}: ${errText.slice(0, 300)}`);
 
   let content = "";
   const calls: { id: string; name: string; args: string; extra?: unknown }[] = [];

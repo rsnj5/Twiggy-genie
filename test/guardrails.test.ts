@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkDish, dietAllows, normaliseAllergen, sanitizeUntrustedText, stricterDiet } from "../src/server/guardrails.js";
 import { extractAllergens, extractDiet, extractMaxTotal, isAffirmative } from "../src/server/agent/constraints.js";
-import { gatePlaceOrder, type GenieState } from "../src/server/agent/genie.js";
+import { dropUnansweredToolCalls, gatePlaceOrder, type GenieState } from "../src/server/agent/genie.js";
 import { travelMinutes } from "../src/server/catalog.js";
 import type { Dish } from "../src/server/types.js";
 
@@ -117,5 +117,20 @@ describe("ETA", () => {
   it("grows with distance", () => {
     expect(travelMinutes(0)).toBe(4);
     expect(travelMinutes(10)).toBeGreaterThan(travelMinutes(3));
+  });
+});
+
+describe("history repair after an LLM error", () => {
+  it("drops a tool call whose result never arrived, keeps answered ones", () => {
+    const call = (id: string) => ({ id, type: "function" as const, function: { name: "view_cart", arguments: "{}" } });
+    const msgs: any[] = [
+      { role: "user", content: "hi" },
+      { role: "assistant", content: null, tool_calls: [call("a")] },
+      { role: "tool", tool_call_id: "a", content: "{}" },
+      { role: "assistant", content: null, tool_calls: [call("b"), call("c")] },
+      { role: "tool", tool_call_id: "b", content: "{}" },
+    ];
+    dropUnansweredToolCalls(msgs);
+    expect(msgs.map((m) => m.role)).toEqual(["user", "assistant", "tool"]);
   });
 });
