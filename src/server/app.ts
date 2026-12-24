@@ -179,7 +179,8 @@ export function createApp(opts?: { memory?: boolean }) {
     app.use(express.static(dist, { index: false, maxAge: 0 }));
     app.get(/^\/(?!api|mcp).*/, (_req, res, next) => {
       res.setHeader("Cache-Control", "no-cache");
-      res.sendFile(join(dist, "index.html"), (err) => err && next());
+      // root option: an absolute path under a dot-folder (e.g. ~/.config) would be refused by send().
+      res.sendFile("index.html", { root: dist }, (err) => err && next());
     });
   }
 
