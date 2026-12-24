@@ -7,7 +7,19 @@ import { config } from "./config.js";
 
 const DATA_DIR = process.env.DATA_DIR || join(process.cwd(), "data");
 
+/** Demo login listed in the README. Created once; harmless if it already exists. */
+export async function seedDemoUser(db: Db) {
+  const bcrypt = (await import("bcryptjs")).default;
+  await db.query(
+    `INSERT INTO users (id,email,password_hash,name,address_line,city,lat,lng,diet,allergens,budget)
+     VALUES ('usr_demo','demo@twiggy.app',$1,'Asha (demo)','12th Main, Indiranagar','Bengaluru',12.9719,77.6412,'veg','{peanut}',500)
+     ON CONFLICT (email) DO NOTHING`,
+    [await bcrypt.hash("twiggy-demo-123", 10)],
+  );
+}
+
 export async function seedIfEmpty(db: Db) {
+  await seedDemoUser(db);
   const [{ n }] = await db.query<{ n: string }>("SELECT count(*)::text AS n FROM restaurants");
   if (Number(n) > 0) return;
   const restaurants: Restaurant[] = JSON.parse(readFileSync(join(DATA_DIR, "restaurants.json"), "utf8"));

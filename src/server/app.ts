@@ -73,7 +73,7 @@ export function createApp(opts?: { memory?: boolean }) {
     next();
   });
 
-  app.get("/api/health", (_req, res) => res.json({ ok: true, restaurants: getCatalog().restaurants.size, dishes: getCatalog().dishes.size, llm_configured: !!config.llm.apiKey }));
+  app.get("/api/health", (_req, res) => res.json({ ok: true, restaurants: getCatalog().restaurants.size, dishes: getCatalog().dishes.size, llm_configured: !!config.llm.apiKey, llm_model: config.llm.model }));
 
   // ---------- Auth ----------
   app.post("/api/eval/token", rateLimit(120, 60_000), wrap(async (req) => {
