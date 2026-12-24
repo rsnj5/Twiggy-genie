@@ -4,7 +4,8 @@ export type ChatMessage =
   | { role: "system" | "user"; content: string }
   | { role: "assistant"; content: string | null; tool_calls?: ToolCall[] }
   | { role: "tool"; tool_call_id: string; content: string };
-export interface ToolCall { id: string; type: "function"; function: { name: string; arguments: string } }
+// extra_content carries provider data that must be echoed back (Gemini 3 thought_signature).
+export interface ToolCall { id: string; type: "function"; function: { name: string; arguments: string }; extra_content?: unknown }
 export interface ToolDef { type: "function"; function: { name: string; description?: string; parameters: unknown } }
 export interface Usage { prompt_tokens: number; completion_tokens: number }
 
@@ -44,7 +45,7 @@ export async function streamCompletion(
   if (!res || !res.ok || !res.body) throw new Error(`LLM error ${res?.status}: ${(await res?.text())?.slice(0, 300)}`);
 
   let content = "";
-  const calls: { id: string; name: string; args: string }[] = [];
+  const calls: { id: string; name: string; args: string; extra?: unknown }[] = [];
   let usage: Usage = { prompt_tokens: 0, completion_tokens: 0 };
   const reader = res.body.getReader();
   const dec = new TextDecoder();
@@ -62,7 +63,12 @@ export async function streamCompletion(
       if (data === "[DONE]") continue;
       let chunk: any;
       try { chunk = JSON.parse(data); } catch { continue; }
-      if (chunk.usage) usage = { prompt_tokens: chunk.usage.prompt_tokens ?? 0, completion_tokens: chunk.usage.completion_tokens ?? 0 };
+      if (chunk.usage) {
+        // Thinking tokens are billed as output; some providers only include them in total_tokens.
+        const p = chunk.usage.prompt_tokens ?? 0;
+        const c = Math.max(chunk.usage.completion_tokens ?? 0, (chunk.usage.total_tokens ?? 0) - p);
+        usage = { prompt_tokens: p, completion_tokens: c };
+      }
       if (chunk.x_groq?.usage) usage = { prompt_tokens: chunk.x_groq.usage.prompt_tokens, completion_tokens: chunk.x_groq.usage.completion_tokens };
       const delta = chunk.choices?.[0]?.delta;
       if (!delta) continue;
@@ -76,6 +82,7 @@ export async function streamCompletion(
         if (tc.id) calls[i].id = tc.id;
         if (tc.function?.name) calls[i].name += tc.function.name;
         if (tc.function?.arguments) calls[i].args += tc.function.arguments;
+        if (tc.extra_content) calls[i].extra = tc.extra_content;
       }
     }
   }
@@ -85,7 +92,7 @@ export async function streamCompletion(
   }
   return {
     content,
-    tool_calls: calls.filter(Boolean).map((c, i) => ({ id: c.id || `call_${i}_${Date.now()}`, type: "function", function: { name: c.name, arguments: c.args || "{}" } })),
+    tool_calls: calls.filter(Boolean).map((c, i) => ({ id: c.id || `call_${i}_${Date.now()}`, type: "function", function: { name: c.name, arguments: c.args || "{}" }, ...(c.extra ? { extra_content: c.extra } : {}) })),
     usage,
   };
 }

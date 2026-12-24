@@ -105,8 +105,10 @@ describe("Genie confirmation gate", () => {
   it("asks twice above ₹2000", () => {
     const s = base();
     s.lastPreview = { confirmation_id: "cnf_b", total: 2500, high_value: true, turn: 1 };
+    s.yesCount = 1;
     expect(gatePlaceOrder(s, "yes", { confirmation_id: "cnf_b" }).allow).toBe(false); // first yes -> re-ask
     s.turn = 3;
+    s.yesCount = 2;
     expect(gatePlaceOrder(s, "yes", { confirmation_id: "cnf_b" })).toEqual({ allow: true, args: { confirmation_id: "cnf_b", high_value_ack: true } });
   });
 });

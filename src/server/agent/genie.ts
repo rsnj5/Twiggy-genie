@@ -17,7 +17,8 @@ export interface GenieState {
   diet?: Diet;
   statedMaxTotal?: number;
   lastPreview?: { confirmation_id: string; total: number; high_value: boolean; turn: number };
-  highValueAskedTurn?: number;
+  /** Number of user turns since the latest preview that were an explicit yes. */
+  yesCount?: number;
 }
 
 export type GenieEvent =
@@ -47,7 +48,8 @@ export async function getConversation(db: Db, user: User, id: string) {
  *  - a preview_order succeeded in an EARLIER turn (the user has seen it),
  *  - the confirmation id is that latest preview's id,
  *  - the user's message in THIS turn is an explicit yes,
- *  - for totals above ₹2,000, the user said yes twice (we re-ask once, then set high_value_ack ourselves).
+ *  - for totals above ₹2,000, the user said yes in two separate turns after the preview (however the re-ask
+ *    was phrased), and only then do we set high_value_ack ourselves.
  */
 export function gatePlaceOrder(state: GenieState, userText: string, args: Record<string, unknown>): { allow: true; args: Record<string, unknown> } | { allow: false; message: string } {
   const p = state.lastPreview;
@@ -56,10 +58,8 @@ export function gatePlaceOrder(state: GenieState, userText: string, args: Record
   if (args.confirmation_id !== p.confirmation_id) return { allow: false, message: `Use the latest confirmation_id from preview_order (${p.confirmation_id}).` };
   if (!isAffirmative(userText)) return { allow: false, message: "The user's latest message is not an explicit yes to the preview. Do not place the order; address what they said." };
   if (p.high_value) {
-    if (state.highValueAskedTurn === undefined || state.highValueAskedTurn >= state.turn) {
-      state.highValueAskedTurn = state.turn;
-      return { allow: false, message: `HIGH_VALUE: total is ₹${p.total}, above ₹${config.highValueThreshold}. Ask the user to confirm this amount once more (yes/no) and stop.` };
-    }
+    if ((state.yesCount ?? 0) < 2)
+      return { allow: false, message: `HIGH_VALUE: total is ₹${p.total}, above ₹${config.highValueThreshold}. Ask the user to confirm this amount once more (yes/no) and stop. Do not call preview_order again; the same preview stays valid.` };
     return { allow: true, args: { confirmation_id: p.confirmation_id, high_value_ack: true } };
   }
   return { allow: true, args: { confirmation_id: p.confirmation_id } };
@@ -99,6 +99,7 @@ export async function chatTurn(db: Db, user: User, body: { message: string; conv
   const state: GenieState = { turn: 0, extraAllergens: [], ...(conv.state as Partial<GenieState>) };
   state.turn += 1;
   const userText = body.message.trim();
+  if (state.lastPreview && state.lastPreview.turn < state.turn) state.yesCount = isAffirmative(userText) ? (state.yesCount ?? 0) + 1 : 0;
 
   // Hard constraints stated in chat become code-enforced session constraints for the rest of the conversation.
   state.extraAllergens = [...new Set([...state.extraAllergens, ...extractAllergens(userText)])];
@@ -169,7 +170,7 @@ export async function chatTurn(db: Db, user: User, body: { message: string; conv
           structured = r.structuredContent ?? safeParse((r.content as any[])?.[0]?.text);
           if (ok && call.function.name === "preview_order") {
             state.lastPreview = { confirmation_id: structured.confirmation_id, total: structured.total, high_value: structured.high_value, turn: state.turn };
-            state.highValueAskedTurn = undefined;
+            state.yesCount = 0;
             if (state.statedMaxTotal && structured.total > state.statedMaxTotal)
               structured = { ...structured, warnings: [...structured.warnings, `Total ₹${structured.total} exceeds the user's stated limit of ₹${state.statedMaxTotal}. Fix the cart or tell the user before asking to confirm.`] };
           }
