@@ -93,10 +93,11 @@ function AuthScreen({ onAuth }: { onAuth: (token: string, user: User) => void })
           <label>Email<input type="email" required value={form.email} onChange={(e) => set("email", e.target.value)} /></label>
           <label>Password<input type="password" required minLength={mode === "signup" ? 8 : 1} value={form.password} onChange={(e) => set("password", e.target.value)} /></label>
           {mode === "signup" && <ProfileFields form={form} set={set} />}
-          {err && <div className="error">{err}</div>}
+          {err && mode === "signup" && <div className="error">{err}</div>}
           <button className="primary" disabled={busy}>{busy ? "…" : mode === "login" ? "Log in" : "Create account"}</button>
         </form>
-        <button className="link" onClick={() => submit(undefined, { email: "demo@twiggy.app", password: "twiggy-demo-123" })}>Use the demo account (veg, peanut allergy, Bengaluru)</button>
+        <button className="link" disabled={busy} onClick={() => submit(undefined, { email: "demo@twiggy.app", password: "twiggy-demo-123" })}>{busy ? "Signing in…" : "Use the demo account"} {busy ? "" : " (veg, peanut allergy, Bengaluru)"}</button>
+        {err && mode === "login" && <div className="error">{err}</div>}
       </div>
     </div>
   );

@@ -20,6 +20,8 @@ export async function api<T = any>(path: string, init: RequestInit = {}): Promis
   const res = await fetch(path, {
     ...init,
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init.headers || {}) },
+  }).catch(() => {
+    throw new Error("Can't reach the Twiggy server. Check that it's running and reload the page.");
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body?.error?.message || `HTTP ${res.status}`);
