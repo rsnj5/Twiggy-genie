@@ -192,7 +192,9 @@ function Chat({ user, onCart, onOrder }: { user: User; onCart: () => void; onOrd
       .catch(() => { localStorage.removeItem("tg_conv"); setConvId(null); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [turns]);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [turns]);
 
   const updateLast = (fn: (t: Turn) => Turn) => setTurns((ts) => [...ts.slice(0, -1), fn(ts[ts.length - 1])]);
 

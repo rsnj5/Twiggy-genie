@@ -174,8 +174,13 @@ export function createApp(opts?: { memory?: boolean }) {
   // ---------- Web app ----------
   const dist = join(process.cwd(), "web", "dist");
   if (existsSync(dist)) {
-    app.use(express.static(dist, { index: "index.html", maxAge: "1h" }));
-    app.get(/^\/(?!api|mcp).*/, (_req, res) => res.sendFile(join(dist, "index.html")));
+    // Hashed assets can be cached forever; index.html must always be revalidated so a new build is picked up.
+    app.use("/assets", express.static(join(dist, "assets"), { immutable: true, maxAge: "1y" }));
+    app.use(express.static(dist, { index: false, maxAge: 0 }));
+    app.get(/^\/(?!api|mcp).*/, (_req, res, next) => {
+      res.setHeader("Cache-Control", "no-cache");
+      res.sendFile(join(dist, "index.html"), (err) => err && next());
+    });
   }
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
